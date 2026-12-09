@@ -73,9 +73,12 @@ class OllamaProvider(Provider):
                 timeout=self.timeout_seconds,
             )
             response.raise_for_status()
-            payload: dict[str, Any] = response.json()
         except httpx.HTTPError as error:
             raise LLMError(f"Ollama request failed: {error}") from error
+        try:
+            payload: dict[str, Any] = response.json()
+        except ValueError as error:
+            raise LLMError(f"Ollama returned a non-JSON response: {error}") from error
         text = payload.get("response")
         if not text:
             raise LLMError(f"Ollama returned no text: {payload!r}")

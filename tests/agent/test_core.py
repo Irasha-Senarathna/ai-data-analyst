@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from agent.core import AgentError, answer_question
-from agent.llm import MockProvider
+from agent.llm import LLMError, MockProvider, Provider
 
 
 def test_answer_question_totals(fixture_warehouse: Path) -> None:
@@ -81,3 +81,25 @@ def test_answer_includes_the_mock_disclaimer_so_callers_know_no_live_llm_ran(
     )
 
     assert "no live LLM call was made" in result.answer
+
+
+class _FailingProvider(Provider):
+    """Always raises LLMError, simulating an unreachable/misbehaving Ollama server."""
+
+    name = "failing"
+
+    def explain(self, *, question: str, metric: str, sql: str, result_summary: str) -> str:
+        raise LLMError("Ollama request failed: connection refused")
+
+
+def test_answer_question_converts_an_llm_error_into_a_clean_agent_error(
+    fixture_warehouse: Path,
+) -> None:
+    """Before this fix, LLMError propagated uncaught past answer_question and api/main.py's
+    /ask handler (which only catches AgentError), producing a raw 500 (issue #2)."""
+    with pytest.raises(AgentError, match="could not get an explanation"):
+        answer_question(
+            "What was total revenue in 2017?",
+            warehouse_path=fixture_warehouse,
+            provider=_FailingProvider(),
+        )

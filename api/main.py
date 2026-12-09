@@ -1,8 +1,10 @@
 """FastAPI entry point."""
 
+import os
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from agent.core import AgentError, answer_question
@@ -10,6 +12,26 @@ from agent.llm import get_provider
 from pipeline.settings import PipelineSettings
 
 app = FastAPI(title="AI Data Analyst API", version="0.1.0")
+
+# The web app (web/components/AskPanel.tsx) calls this API directly from the browser in the
+# M5/M6 scope (see that file's comment: M8 will proxy through Next's server instead), so the
+# browser enforces CORS. `WEB_ORIGINS` is a comma-separated allowlist, read from the
+# environment so prod can point this at a real domain; defaults to the Next.js dev server's
+# origin so `make up`/local dev works out of the box without extra config.
+_default_web_origins = "http://localhost:3000"
+WEB_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("WEB_ORIGINS", _default_web_origins).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=WEB_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")

@@ -15,7 +15,7 @@ from typing import Any
 from agent.chart import build_chart_spec
 from agent.executor import run_query
 from agent.guardrails.sql_guard import GuardError
-from agent.llm import Provider, get_provider
+from agent.llm import LLMError, Provider, get_provider
 from agent.selection import ParsedQuestion, SelectionError, parse_question
 from semantic.compile import compile_metric
 from semantic.loader import SemanticLayer, SemanticLayerError, load_semantic_layer
@@ -99,9 +99,12 @@ def answer_question(
         rows=result.rows,
     )
     summary = summarize_result(parsed.metric.name, result.rows)
-    answer = provider.explain(
-        question=question, metric=parsed.metric.name, sql=sql, result_summary=summary
-    )
+    try:
+        answer = provider.explain(
+            question=question, metric=parsed.metric.name, sql=sql, result_summary=summary
+        )
+    except LLMError as error:
+        raise AgentError(f"could not get an explanation from the LLM: {error}") from error
 
     return AskResult(
         question=question,

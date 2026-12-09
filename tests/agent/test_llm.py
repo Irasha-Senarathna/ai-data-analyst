@@ -96,3 +96,23 @@ def test_ollama_provider_raises_llm_error_when_the_response_has_no_text(
 
     with pytest.raises(LLMError, match="no text"):
         provider.explain(question="q", metric="revenue", sql="select 1", result_summary="x")
+
+
+def test_ollama_provider_raises_llm_error_on_a_malformed_non_json_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed/non-JSON body from Ollama must raise LLMError, not an uncaught
+    exception, so callers always get the same clean error (issue #2)."""
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    monkeypatch.setattr("httpx.post", lambda *a, **k: FakeResponse())
+    provider = OllamaProvider(base_url="http://localhost:11434", model="qwen2.5-coder:7b")
+
+    with pytest.raises(LLMError, match="non-JSON"):
+        provider.explain(question="q", metric="revenue", sql="select 1", result_summary="x")

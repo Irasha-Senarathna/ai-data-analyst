@@ -201,6 +201,16 @@ a single value), retry count, and a trace id.
 (different purchase time) non-canceled order within 180 days. Only cohorts before March 2018
 count, so recent cohorts aren't understated by the data cutoff. Split checkouts and canceled
 orders made the plain `is_repeat_customer` flag read 3.1% instead of 2.8%. `rainy_day_revenue` joins weather on buyer state + purchase date, which is the weather key, so it can't fan out.
+- **D16 — M5 v1 is keyword selection, not an LLM-driven LangGraph.** `agent/core.py` runs a
+  straight pipeline (select → compile → guard → run → chart → explain), not the LangGraph
+  graph in §4. Metric/dimension/grain/date selection (`agent/selection.py`) is bag-of-words
+  matching against each metric's name, description and a short synonym list — deterministic,
+  fully unit-tested, and importantly *not* an LLM call, so there's no free-text SQL for a
+  model to hallucinate. The one LLM call that does happen (`agent/llm.py`) only narrates an
+  already-computed, already-verified result. This trades recall (an unlisted phrasing won't
+  match) for the stronger guarantee that a matched question's numbers are always right. Multi
+  turn memory, retries and the "why" breakdown are M6 and build on top of this, not instead
+  of it.
 
 ---
 

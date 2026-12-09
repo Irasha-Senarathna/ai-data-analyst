@@ -11,9 +11,27 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import duckdb
+
 
 def temp_path_for(final: Path) -> Path:
     return final.parent / ".build" / final.name
+
+
+@contextmanager
+def connect_read_only(path: Path) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Open the warehouse read-only, with no filesystem/network access and no config changes.
+
+    This is the only way agent code may touch the warehouse (see docs/architecture.md,
+    security design): DuckDB has no database roles, so read-only access comes from these
+    connection flags plus the SQL guard in `agent/guardrails/sql_guard.py`, not from a role.
+    """
+    with duckdb.connect(
+        str(path),
+        read_only=True,
+        config={"enable_external_access": False, "lock_configuration": True},
+    ) as con:
+        yield con
 
 
 def remove_with_wal(path: Path) -> None:

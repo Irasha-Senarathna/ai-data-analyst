@@ -1,8 +1,9 @@
 from pathlib import Path
 
+import duckdb
 import pytest
 
-from pipeline.warehouse import atomic_build, temp_path_for
+from pipeline.warehouse import atomic_build, connect_read_only, temp_path_for
 
 
 def test_successful_build_replaces_the_warehouse(tmp_path: Path) -> None:
@@ -56,3 +57,30 @@ def test_swap_refuses_while_a_write_ahead_log_is_open(tmp_path: Path) -> None:
         tmp.with_name(f"{tmp.name}.wal").write_text("pending")
 
     assert not final.exists()
+
+
+def test_readonly_connection_rejects_writes(tmp_path: Path) -> None:
+    warehouse = tmp_path / "warehouse.duckdb"
+    with duckdb.connect(str(warehouse)) as con:
+        con.execute("create table t (x integer)")
+
+    with connect_read_only(warehouse) as con, pytest.raises(duckdb.Error):
+        con.execute("create table u (x integer)")
+
+
+def test_readonly_connection_blocks_external_access(tmp_path: Path) -> None:
+    warehouse = tmp_path / "warehouse.duckdb"
+    with duckdb.connect(str(warehouse)) as con:
+        con.execute("create table t (x integer)")
+
+    with connect_read_only(warehouse) as con, pytest.raises(duckdb.Error):
+        con.execute("select * from read_csv('nope.csv')")
+
+
+def test_readonly_connection_locks_configuration(tmp_path: Path) -> None:
+    warehouse = tmp_path / "warehouse.duckdb"
+    with duckdb.connect(str(warehouse)) as con:
+        con.execute("create table t (x integer)")
+
+    with connect_read_only(warehouse) as con, pytest.raises(duckdb.Error):
+        con.execute("set enable_external_access=true")

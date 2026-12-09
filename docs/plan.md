@@ -130,30 +130,40 @@ For the design, see [architecture.md](architecture.md).
 ---
 
 ## M5 — SQL agent (core)
-**Status:** TODO
+**Status:** PARTIAL (v1 scope — see note)
 
 **Goal:** a LangGraph agent that answers single questions and follow-ups with SQL, a result table and an explanation.
 
+**Note (v1 scope actually built):** `agent/core.py` answers single questions end to end
+(select metric → compile → guard → run → chart → one explanation call), with real tests
+against the synthetic fixture warehouse and a real `/ask` call demonstrated. It is
+deliberately smaller than the goal above: metric/dimension/grain selection is keyword
+matching (`agent/selection.py`), not an LLM call, so there is no recorded-LLM SQL-writing
+test; there is **no LangGraph graph, no `agent/tools/`, no multi-turn memory/follow-up
+handling, and no query timeout**. The SQL guard (`agent/guardrails/sql_guard.py`) implements
+the allow-list and row cap below but not the 10 s timeout. Self-correction and "why"
+questions remain M6, below. See the root `README.md` for the honest status and why.
+
 **Files**
-- `agent/graph.py`, `agent/state.py`
-- `agent/llm.py`: provider factory, configured by env vars
-- `agent/tools/`: `list_tables`, `describe_table`, `get_metric`, `run_sql`, each built with `/add-agent-tool`
-- `agent/guardrails/sql_guard.py`: sqlglot allow-list, `LIMIT 1000`, 10 s timeout
-- `agent/prompts/*.md`
-- `agent/memory.py`: SqliteSaver checkpointer for multi-turn conversations
-- `tests/fixtures/llm/`: recorded responses
+- `agent/core.py`, `agent/selection.py`, `agent/chart.py`, `agent/executor.py` (v1, built)
+- `agent/llm.py`: provider factory, configured by env vars (built — `OllamaProvider` +
+  `MockProvider`; no live Ollama call has been exercised, only a mocked-HTTP unit test)
+- `agent/guardrails/sql_guard.py`: sqlglot allow-list, `LIMIT 1000` (built; 10 s timeout not built)
+- ~~`agent/graph.py`, `agent/state.py`, `agent/tools/`, `agent/prompts/*.md`, `agent/memory.py`~~ (not built)
+- `tests/agent/`: unit tests against the fixture warehouse and the mock provider (built,
+  instead of the recorded-LLM fixtures originally planned, since metric selection isn't an
+  LLM call in this v1)
 
 **Acceptance criteria**
-- [ ] A recorded-LLM test covers the happy path, from "What was revenue in 2017?" to the answer, the SQL and the table.
-- [ ] A recorded-LLM follow-up test: "now split that by region" reuses the previous metric and filters.
-- [ ] The guard rejects:
-  - DDL and DML;
-  - multiple statements;
-  - `read_csv`, `ATTACH`, `COPY` and `PRAGMA`;
-  - non-mart tables.
-- [ ] The slow-query test is interrupted at the timeout.
-- [ ] Results are capped at 1000 rows.
-- [ ] `make test` passes.
+- [x] The happy path, from "What was total revenue in 2017?" to the answer, the SQL and the
+  table, is tested (`tests/agent/test_core.py`) and demonstrated over real HTTP.
+- [ ] A follow-up test ("now split that by region" reusing context) — no multi-turn memory yet.
+- [x] The guard rejects DDL/DML, multiple statements, `read_csv`/`ATTACH`/`COPY`/`PRAGMA`/
+  `INSTALL`/`LOAD`, and non-mart tables (`tests/agent/test_sql_guard.py`).
+- [ ] The slow-query test is interrupted at a timeout — not built.
+- [x] Results are capped at 1000 rows.
+- [x] `make test` passes (full suite; see README for the one pre-existing, unrelated timing
+  failure).
 
 ---
 

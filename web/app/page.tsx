@@ -1,3 +1,5 @@
+import AskPanel from "../components/AskPanel";
+
 const EXAMPLE_QUESTIONS = [
   "What was total revenue in 2017?",
   "Which product categories grew fastest last quarter?",
@@ -55,8 +57,13 @@ export default function Home() {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-zinc-500">The chat is coming in milestone 8.</p>
+        <p className="text-sm text-zinc-500">
+          The 13 governed metrics below are live through <code>POST /ask</code>. A full chat
+          UI with streaming steps, history and dashboards is milestone 8.
+        </p>
       </section>
+
+      <AskPanel />
     </main>
   );
 }

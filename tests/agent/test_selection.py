@@ -44,6 +44,17 @@ def test_select_metric_raises_for_an_unrelated_question() -> None:
         select_metric("What is the meaning of life?", LAYER)
 
 
+def test_select_metric_basket_size_resolves_to_items_per_order() -> None:
+    """ "basket size" means items per basket, not average spend; it used to be registered for
+    both metrics, so declaration order always won and items_per_order could never be picked
+    via this phrase (issue #3)."""
+    assert select_metric("What is our basket size?", LAYER).name == "items_per_order"
+
+
+def test_select_metric_average_order_value_has_its_own_distinct_trigger() -> None:
+    assert select_metric("What is the average basket?", LAYER).name == "average_order_value"
+
+
 def test_select_dimensions_matches_an_allowed_dimension() -> None:
     metric = LAYER.metric("revenue")
 

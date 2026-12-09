@@ -18,7 +18,7 @@ from semantic.loader import Metric, SemanticLayer, TimeGrain
 METRIC_SYNONYMS: dict[str, tuple[str, ...]] = {
     "revenue": ("sales", "gmv", "money", "earn", "earned"),
     "orders": ("order volume", "number of orders", "how many orders"),
-    "average_order_value": ("aov", "average order", "basket size", "average basket"),
+    "average_order_value": ("aov", "average order", "average basket"),
     "items_per_order": ("items per order", "basket size", "items in an order"),
     "freight_share": ("freight", "shipping cost", "shipping share"),
     "on_time_delivery_rate": ("on time", "on-time", "late delivery", "arrived on time"),

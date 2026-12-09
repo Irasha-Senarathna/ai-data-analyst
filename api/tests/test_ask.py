@@ -55,6 +55,29 @@ def test_ask_answers_a_breakdown_question_with_a_bar_chart() -> None:
     assert len(body["rows"]) > 1
 
 
+def test_ask_answers_a_grain_and_dimension_question_with_a_series_key() -> None:
+    client = TestClient(app)
+
+    response = client.post("/ask", json={"question": "What was monthly revenue by region?"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["metric"] == "revenue"
+    assert body["dimensions"] == ["region"]
+    assert body["grain"] == "month"
+    assert body["chart"]["type"] == "line"
+    assert body["chart"]["series"] == "region"
+
+
+def test_ask_resolves_basket_size_to_items_per_order_not_average_order_value() -> None:
+    client = TestClient(app)
+
+    response = client.post("/ask", json={"question": "What is our basket size?"})
+
+    assert response.status_code == 200
+    assert response.json()["metric"] == "items_per_order"
+
+
 def test_ask_returns_400_for_an_unanswerable_question() -> None:
     client = TestClient(app)
 

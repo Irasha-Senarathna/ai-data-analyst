@@ -57,6 +57,23 @@ def test_answer_question_with_a_grain_gives_a_line_chart(fixture_warehouse: Path
     assert len(result.rows) == 12
 
 
+def test_answer_question_with_grain_and_dimension_keeps_both(fixture_warehouse: Path) -> None:
+    """ "monthly revenue by region" must keep the region breakdown in the chart spec instead
+    of silently flattening it into one misleading line (issue #5)."""
+    result = answer_question(
+        "What was monthly revenue by region in 2017?",
+        warehouse_path=fixture_warehouse,
+        provider=MockProvider(),
+    )
+
+    assert result.metric == "revenue"
+    assert result.dimensions == ("region",)
+    assert result.grain == "month"
+    assert result.chart["type"] == "line"
+    assert result.chart["series"] == "region"
+    assert "region" in result.columns
+
+
 def test_answer_question_rejects_an_empty_question(fixture_warehouse: Path) -> None:
     with pytest.raises(AgentError, match="must not be empty"):
         answer_question("", warehouse_path=fixture_warehouse, provider=MockProvider())

@@ -2,8 +2,12 @@
 
 One rule, matching docs/architecture.md's "Answer payload": a time grain makes a line chart
 (`period` on x), a dimension with no grain makes a bar chart (the dimension on x), and a
-single aggregate value with neither becomes a number card. The result rows (already capped
-at `agent.guardrails.sql_guard.ROW_LIMIT`) are reused as-is as the chart's data.
+single aggregate value with neither becomes a number card. When both a grain and a dimension
+are present (e.g. "monthly revenue by region"), every row carries both columns, so the line
+chart also gets a `series` key naming the dimension column the rows are grouped by -- without
+it, a consumer would flatten the per-dimension rows into one misleading series. The result
+rows (already capped at `agent.guardrails.sql_guard.ROW_LIMIT`) are reused as-is as the
+chart's data.
 """
 
 from __future__ import annotations
@@ -23,7 +27,18 @@ def build_chart_spec(
     columns: list[str],
     rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Return `{"type", "x", "y", "data"}`. `x` is None for a number card."""
+    """Return `{"type", "x", "y", "data"}`, plus `"series"` when grain and dimension combine.
+
+    `x` is None for a number card.
+    """
+    if grain and dimensions:
+        return {
+            "type": "line",
+            "x": PERIOD_COLUMN,
+            "y": metric_name,
+            "series": dimensions[0],
+            "data": rows,
+        }
     if grain:
         return {"type": "line", "x": PERIOD_COLUMN, "y": metric_name, "data": rows}
     if dimensions:

@@ -103,6 +103,27 @@ flowchart LR
 | `dim_date` | day | year, quarter, month, week, weekday, weekend, Brazilian holidays, Black Friday |
 | `dim_geography` | state | macro-region, capital, capital coordinates |
 
+**Semantic layer** (`semantic/`): `metrics.yml` declares a `complete_data` window
+(2017-01-01 to 2018-09-01, end exclusive) and three sections.
+
+| Section | Holds |
+|---|---|
+| `dimensions` | names the agent may group by: `region`, `state`, `payment_type`, `category`, `seller_state`, `seller_region` |
+| `tables` | the mart tables metrics are built on, each with its time column and a map from dimension name to its own column (e.g. `state` → `customer_state` on `fct_orders`) |
+| `metrics` | 13 metrics: name, description, unit, base table, aggregate `expression`, optional `filter` and `joins`, allowed dimensions and time grains |
+
+`loader.py` validates the file with Pydantic and fails on unknown dimensions,
+undeclared base or join tables, duplicate names, time grains without a time
+column, and any SQL fragment that is not exactly one expression without a
+subquery (checked with sqlglot). `compile.py` turns a request (metric, dimensions,
+grain, start/end dates) into one `SELECT` on `marts.*`. Grains truncate the time
+column into a `period` column; `start` is inclusive and `end` exclusive. A trend
+(any grain) with no dates defaults to the complete-data window, so the nearly
+empty months at the edges (e.g. a 100% cancellation rate in 2018-10) never show up as
+spikes. Totals are not limited. Row-level security is not part of the compiler:
+the M9 rewrite wraps every region-scoped table in the compiled SQL, joined
+tables included.
+
 ---
 
 ## 4. Agent graph
@@ -175,6 +196,11 @@ a single value), retry count, and a trace id.
 - **D11 — Native Ollama on Mac.** Docker can't use the Apple GPU, so Ollama in a container is CPU-only. Compose still includes an `ollama` service (for Linux and CI). On a Mac, run Ollama natively and set `OLLAMA_BASE_URL_DOCKER=http://host.docker.internal:11434` in `.env`.
 - **D12 — Next.js 16, standalone output.** The web image runs `node server.js` from `.next/standalone`. Tests use Vitest with React Testing Library, following the Next.js docs.
 - **D13 — Raw = text, staging = types.** Every Olist CSV column is loaded as VARCHAR and cast in dbt staging (`cast` for required columns so bad data fails the build, `try_cast` for optional ones). This keeps zip prefixes' leading zeros and puts all typing rules in one reviewed place.
+- **D14 — Own semantic layer, not dbt MetricFlow.** It's a small YAML file plus about 250 lines of Python. MetricFlow would add a heavy dependency and its own SQL dialect layer for 13 metrics. The compiler only puts in SQL text that comes from the validated YAML (identifiers must match `^[a-z_][a-z0-9_]*$`, grains are an enum, dates are typed). Caller text never reaches the SQL. Value filters such as `region = 'Sul'` stay out of the compiler: RLS (M9) adds region filters, and the agent writes any other filters itself, through the SQL guard.
+- **D15 — Metric definitions match the mart docs.** `revenue` = `sum(order_value)` over non-canceled orders, `orders` counts the same rows, so `average_order_value` = revenue / orders exactly. Rates are 0–1 ratios (`unit: ratio`) so the UI can format them. `repeat_customer_rate` uses `dim_customers.is_repeat_within_180d`: a second, separate
+(different purchase time) non-canceled order within 180 days. Only cohorts before March 2018
+count, so recent cohorts aren't understated by the data cutoff. Split checkouts and canceled
+orders made the plain `is_repeat_customer` flag read 3.1% instead of 2.8%. `rainy_day_revenue` joins weather on buyer state + purchase date, which is the weather key, so it can't fan out.
 
 ---
 

@@ -1,0 +1,206 @@
+# Semantic layer: the governed business metrics the agent must use.
+# Validated by semantic/loader.py and compiled to SQL by semantic/compile.py.
+#
+# - dimensions: names the agent may group by. Each table maps a dimension to its own column.
+# - tables:     mart tables metrics are built on, with the date column used for time grains
+#               and date-range filters.
+# - metrics:    expression (aggregate SQL), optional filter (WHERE) and joins (table + condition). Joined tables are
+#               aliased by their own name, so qualify columns whenever a name could be ambiguous.
+#
+# Money is in BRL. `region` is the buyer's macro-region and drives row-level security.
+
+version: 1
+
+# Orders are complete only from 2017-01 to 2018-08 (end is exclusive). Trends default to this
+# window; the months outside it have a handful of orders and give fake spikes.
+complete_data:
+  start: 2017-01-01
+  end: 2018-09-01
+
+dimensions:
+  - name: region
+    description: Buyer's Brazilian macro-region (Norte, Nordeste, Centro-Oeste, Sudeste, Sul).
+  - name: state
+    description: Buyer's two-letter state code (UF), e.g. SP. For weather, the state measured.
+  - name: payment_type
+    description: Payment type that paid the largest share of the order (credit_card, boleto, voucher, debit_card, not_defined).
+  - name: category
+    description: Product category in English ('unknown' when missing).
+  - name: seller_state
+    description: State code the item shipped from.
+  - name: seller_region
+    description: Macro-region the item shipped from.
+
+tables:
+  - name: fct_orders
+    description: One row per order.
+    time_column: purchase_date
+    dimensions:
+      region: region
+      state: customer_state
+      payment_type: primary_payment_type
+
+  - name: fct_order_items
+    description: One row per item sold.
+    time_column: purchase_date
+    dimensions:
+      region: region
+      state: customer_state
+      category: product_category
+      seller_state: seller_state
+      seller_region: seller_region
+
+  - name: fct_reviews
+    description: One row per reviewed order (its latest review).
+    time_column: purchase_date
+    dimensions:
+      region: region
+      state: customer_state
+
+  - name: fct_daily_weather
+    description: One row per state and day, measured at the state capital.
+    time_column: weather_date
+    dimensions:
+      region: region
+      state: state
+
+  - name: dim_customers
+    description: One row per person; time is the person's first order (cohort).
+    time_column: first_order_at
+    dimensions:
+      region: region
+      state: state
+
+metrics:
+  - name: revenue
+    description: >
+      Gross merchandise value in BRL: item prices plus freight, for orders that were not canceled
+      or unavailable. Not the amount paid (payment_value includes card interest).
+    unit: BRL
+    base_table: fct_orders
+    expression: sum(order_value)
+    filter: not is_canceled
+    dimensions: [region, state, payment_type]
+    time_grains: [day, week, month, quarter, year]
+
+  - name: orders
+    description: Number of orders that were not canceled or unavailable.
+    unit: count
+    base_table: fct_orders
+    expression: count(*)
+    filter: not is_canceled
+    dimensions: [region, state, payment_type]
+    time_grains: [day, week, month, quarter, year]
+
+  - name: average_order_value
+    description: Average order value in BRL = revenue / orders (non-canceled orders, freight included).
+    unit: BRL
+    base_table: fct_orders
+    expression: sum(order_value) / nullif(count(*), 0)
+    filter: not is_canceled
+    dimensions: [region, state, payment_type]
+    time_grains: [day, week, month, quarter, year]
+
+  - name: items_per_order
+    description: Average number of items per non-canceled order.
+    unit: number
+    base_table: fct_orders
+    expression: sum(item_count) / nullif(count(*), 0)
+    filter: not is_canceled
+    dimensions: [region, state, payment_type]
+    time_grains: [day, week, month, quarter, year]
+
+  - name: freight_share
+    description: Share of revenue that is freight, 0-1 (freight / (items + freight)), non-canceled orders.
+    unit: ratio
+    base_table: fct_orders
+    expression: sum(freight_value) / nullif(sum(order_value), 0)
+    filter: not is_canceled
+    dimensions: [region, state, payment_type]
+    time_grains: [week, month, quarter, year]
+
+  - name: on_time_delivery_rate
+    description: >
+      Share of delivered orders that arrived on or before the promised date, 0-1. Same orders as
+      avg_delivery_days: delivered, with a delivery timestamp and timestamps in order.
+    unit: ratio
+    base_table: fct_orders
+    expression: avg(case when is_late then 0.0 else 1.0 end)
+    filter: is_late is not null and delivery_days is not null
+    dimensions: [region, state, payment_type]
+    time_grains: [week, month, quarter, year]
+
+  - name: avg_delivery_days
+    description: >
+      Average days from purchase to delivery for delivered orders. Orders with out-of-order
+      timestamps (negative durations) are excluded.
+    unit: days
+    base_table: fct_orders
+    expression: avg(delivery_days)
+    filter: delivery_days is not null
+    dimensions: [region, state, payment_type]
+    time_grains: [week, month, quarter, year]
+
+  - name: avg_review_score
+    description: >
+      Average customer review score, 1 (worst) to 5 (best), using each order's latest review.
+      Includes reviews of canceled orders, because those customers were dissatisfied too.
+    unit: score
+    base_table: fct_reviews
+    expression: avg(review_score)
+    dimensions: [region, state]
+    time_grains: [week, month, quarter, year]
+
+  - name: repeat_customer_rate
+    description: >
+      Share of customers (people, by customer_unique_id) who placed a second, separate
+      non-canceled order within 180 days of their first order, 0-1. Grouped by the period of
+      each person's first order (cohort). Only cohorts before March 2018 count, so every cohort
+      had a full 180 days to return. region and state are where the person's latest order went.
+    unit: ratio
+    base_table: dim_customers
+    expression: avg(case when is_repeat_within_180d then 1.0 else 0.0 end)
+    filter: first_order_at < timestamp '2018-03-01'
+    dimensions: [region, state]
+    time_grains: [month, quarter, year]
+
+  - name: active_sellers
+    description: Number of distinct sellers with at least one item in a non-canceled order.
+    unit: count
+    base_table: fct_order_items
+    expression: count(distinct seller_id)
+    filter: not is_canceled
+    dimensions: [region, state, category, seller_state, seller_region]
+    time_grains: [week, month, quarter, year]
+
+  - name: cancellation_rate
+    description: Share of all orders that were canceled or unavailable, 0-1.
+    unit: ratio
+    base_table: fct_orders
+    expression: avg(case when is_canceled then 1.0 else 0.0 end)
+    dimensions: [region, state, payment_type]
+    time_grains: [week, month, quarter, year]
+
+  - name: rainy_day_revenue
+    description: >
+      Revenue in BRL from orders placed on a rainy day (at least 1 mm) in the buyer's state
+      capital. Compare with revenue to see the rainy-day share.
+    unit: BRL
+    base_table: fct_orders
+    joins:
+      - table: fct_daily_weather
+        condition: >-
+          fct_orders.customer_state = fct_daily_weather.state
+          and fct_orders.purchase_date = fct_daily_weather.weather_date
+    expression: sum(fct_orders.order_value)
+    filter: not fct_orders.is_canceled and fct_daily_weather.is_rainy_day
+    dimensions: [region, state, payment_type]
+    time_grains: [day, week, month, quarter, year]
+
+  - name: avg_daily_precipitation
+    description: Average daily rainfall in millimetres, measured at the state capitals.
+    unit: mm
+    base_table: fct_daily_weather
+    expression: avg(precipitation_mm)
+    dimensions: [region, state]
+    time_grains: [week, month, quarter, year]

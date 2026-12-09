@@ -98,7 +98,7 @@ For the design, see [architecture.md](architecture.md).
 ---
 
 ## M4 — Semantic layer
-**Status:** TODO
+**Status:** DONE
 
 **Goal:** 12–15 governed metrics that the agent must use.
 
@@ -117,13 +117,15 @@ For the design, see [architecture.md](architecture.md).
   - cancellation_rate
   - rainy_day_revenue
   - avg_daily_precipitation
-- `semantic/loader.py`: Pydantic models and validation
-- `semantic/compile.py`: metric + dimensions + grain → SQL
+- `semantic/loader.py`: Pydantic models and validation (sqlglot checks every SQL fragment)
+- `semantic/compile.py`: metric + dimensions + grain + date range → SQL
+- `tests/semantic/`: loader validation and compile-and-run tests
 
 **Acceptance criteria**
-- [ ] Every metric compiles to SQL and runs on the fixture DuckDB.
-- [ ] An unknown dimension, a missing base table, or a duplicate name raises a clear validation error.
-- [ ] `make test` passes.
+- [x] Every metric compiles to SQL and runs on the fixture DuckDB, with every allowed dimension at every allowed grain (also checked on real data).
+- [x] An unknown dimension, a missing base table, or a duplicate name raises a clear validation error.
+- [x] Critical and Warning findings from the `sql-reviewer` are fixed (trend window, 180-day repeat rate in `dim_customers`, rainy/dry fan-out test). RLS stays in M9.
+- [x] `make test` passes.
 
 ---
 

@@ -74,6 +74,15 @@ def test_select_dimensions_distinguishes_seller_region_from_region() -> None:
     assert select_dimensions("active sellers by region", metric) == ["region"]
 
 
+def test_select_dimensions_does_not_match_state_as_a_substring_of_statement() -> None:
+    """Plain substring containment ("state" in "statement") used to false-positive on
+    unrelated words; matching must respect word boundaries (issue #4)."""
+    metric = LAYER.metric("revenue")
+
+    assert select_dimensions("give me a revenue statement", metric) == []
+    assert select_dimensions("revenue by state", metric) == ["state"]
+
+
 def test_select_dimensions_can_match_more_than_one() -> None:
     metric = LAYER.metric("revenue")
 

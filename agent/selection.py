@@ -172,11 +172,13 @@ def select_dimensions(question: str, metric: Metric) -> list[str]:
     selected: set[str] = set()
     for name in most_specific_first:
         triggers = DIMENSION_TRIGGERS.get(name, ())
-        matches = [trigger for trigger in triggers if trigger in remaining]
+        matches = [
+            trigger for trigger in triggers if re.search(rf"\b{re.escape(trigger)}\b", remaining)
+        ]
         if matches:
             selected.add(name)
             for trigger in matches:
-                remaining = remaining.replace(trigger, " ")
+                remaining = re.sub(rf"\b{re.escape(trigger)}\b", " ", remaining)
     return sorted(selected, key=lambda name: order[name])
 
 

@@ -170,6 +170,87 @@ started and `POST /ask` was called for real over HTTP (not just through `TestCli
 `LLM_PROVIDER=mock` and the synthetic warehouse; the returned JSON — SQL, rows, chart spec and
 explanation — is real output, not representative or fabricated text.
 
+## Bugs found via code review (and fixed)
+
+A multi-angle review of the M5/M6 diff (correctness, removed-behavior,
+cross-file, reuse, simplification, efficiency, altitude/conventions — 7
+independent passes) surfaced these before merge. Worth knowing cold if
+asked "tell me about a bug you found":
+
+1. **No CORS configuration.** The web UI (`web/components/AskPanel.tsx`,
+   port 3000) calls the API (port 8000) from a different origin. With no
+   `CORSMiddleware`, every request from a real browser would have been
+   silently blocked — every automated test passed because they stub
+   `fetch` directly and never exercise real cross-origin behavior. This is
+   the same class of bug as the Markdown-rendering one in `ai-code-assistant`:
+   a feature that looks done by every signal except actually opening it in
+   a browser. Fixed by adding `CORSMiddleware` with an origin allowlist.
+2. **Unhandled LLM errors became raw 500s.** Every other failure in the
+   pipeline (bad metric match, invalid SQL, guard rejection) was caught and
+   turned into a clean `400`. The call to the LLM provider's `explain()`
+   wasn't — if Ollama were down, slow, or returned malformed JSON, the
+   request would have crashed with an unhandled exception instead of a
+   clean error. Fixed by catching `LLMError` (and guarding the provider's
+   own JSON decode) and routing it through the same clean error path.
+3. **A synonym collision made one metric permanently unreachable.** Both
+   `average_order_value` and `items_per_order` listed "basket size" as a
+   trigger phrase; ties always resolved toward declaration order, so
+   `items_per_order` could never win that match regardless of wording.
+   Fixed by reassigning the phrase to the metric it actually describes.
+4. **Substring matching, not word-boundary matching, on dimension
+   triggers.** The word "statement" contains the substring "state", so a
+   question like "give me a revenue *statement*" would silently add an
+   unrequested state breakdown. Fixed with word-boundary regex matching.
+5. **The chart builder silently dropped a dimension.** A question like
+   "monthly revenue by region" has both a time grain *and* a dimension; the
+   chart spec builder only checked for grain, so it returned a plain line
+   chart with the region column dropped — rows that should render as
+   separate lines per region would instead overlap at the same x-value.
+   Fixed by adding a `series` key to the chart spec when both are present.
+
+All five have regression tests now (`tests/agent/`, `api/tests/`) so they
+can't silently regress.
+
+## How to talk about this project in an interview
+
+**"Is the agent actually using an LLM to answer questions?"** — be precise
+here, it's the easiest place to overclaim by accident. **No, not for the
+numbers.** Matching a question to a metric (`agent/selection.py`) is
+deterministic keyword matching against each metric's declared synonyms —
+not an LLM call, not embeddings. The SQL is never written by a model; it's
+compiled from a governed template (`semantic/compile.py`) using only
+identifiers already validated in `metrics.yml`. **The one and only LLM
+call** is in `agent/llm.py`, and it happens *after* the number is already
+computed and verified — its job is purely to phrase the result in plain
+English, not to decide what the number is. If asked "why not let the LLM
+write the SQL," the answer is the whole point of this project: an LLM
+generating arbitrary SQL means a hallucinated join or column shows up as a
+wrong number with full confidence, and there's no way to catch it
+mechanically. A small, tested, versioned set of governed metrics means the
+agent literally cannot get the math wrong, only pick the wrong metric —
+and even that failure mode is visible and testable (see bug #3 above).
+
+**"Tell me about a bug you found."** → use #1 (CORS) above — it's the
+sharpest story: every single automated test passed, and the feature still
+would have been broken for the first real user who opened it.
+
+**"How do you stop the agent from running a dangerous query?"** →
+`agent/guardrails/sql_guard.py` parses the compiled SQL with `sqlglot` and
+rejects anything that isn't exactly one `SELECT`/`WITH` statement touching
+only `marts.*` tables, with file/system functions (`read_csv`, `attach`,
+`copy`, `pragma`, …) blocked outright; the query is then wrapped in an
+outer `LIMIT 1000` before it ever reaches a read-only DuckDB connection.
+This matters even though the SQL is compiler-generated, not
+model-generated, because the guard is the thing that will still hold once
+a later milestone lets a model write SQL more directly.
+
+**"What's not built yet, and why?"** → self-correction/retry (M6 full),
+a reproducible eval benchmark (M7), the full streaming web app (M8), and
+auth/row-level security/observability (M9) — all explicitly scoped out,
+not forgotten. If pressed on priority: M9 (security) before M8 (polish) if
+this were ever going further, since a nice UI on top of an unauthenticated
+API is the wrong order to build things.
+
 ## Tech stack
 
 Python 3.12, uv · Dagster · dbt-core + dbt-duckdb · DuckDB · Pydantic + sqlglot (semantic

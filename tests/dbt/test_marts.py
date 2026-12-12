@@ -137,6 +137,36 @@ def test_customers_are_one_row_per_person(fixture_warehouse: Path) -> None:
     )
 
 
+def test_repeat_within_180d_counts_separate_paid_orders(fixture_warehouse: Path) -> None:
+    mismatches = scalar(
+        fixture_warehouse,
+        """
+        with expected as (
+            select
+                c.customer_unique_id,
+                count(distinct o.purchased_at) filter (
+                    where not o.is_canceled
+                    and o.purchased_at <= c.first_order_at + interval 180 day
+                ) >= 2 as repeat_180d
+            from marts.dim_customers as c
+            join marts.fct_orders as o using (customer_unique_id)
+            group by all
+        )
+        select count(*)
+        from marts.dim_customers as c
+        join expected as e using (customer_unique_id)
+        where c.is_repeat_within_180d is distinct from e.repeat_180d
+        """,
+    )
+
+    assert mismatches == 0
+    assert scalar(
+        fixture_warehouse,
+        "select count(*) from marts.dim_customers "
+        "where is_repeat_within_180d and not is_repeat_customer",
+    ) == 0
+
+
 def test_untranslated_and_missing_categories_get_a_label(fixture_warehouse: Path) -> None:
     labels = {
         row[0]

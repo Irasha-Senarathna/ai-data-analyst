@@ -19,7 +19,7 @@ Warehouse: `warehouse.duckdb`
 
 ## dbt tests
 
-pass: 142, warn: 3
+pass: 145, warn: 3
 
 ### Warnings
 

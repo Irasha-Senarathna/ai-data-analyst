@@ -122,7 +122,12 @@ models:
       - name: order_count
         description: Number of orders placed by the person, any status (canceled included).
       - name: is_repeat_customer
-        description: True when the person placed more than one order.
+        description: True when the person placed more than one order (any status, split checkouts included).
+      - name: is_repeat_within_180d
+        description: >
+          True when the person placed a second, separate non-canceled order (different purchase
+          time) within 180 days of their first order. Use for repeat-customer rate.
+        data_tests: [not_null]
 
   - name: dim_sellers
     description: One row per seller.
@@ -390,6 +395,7 @@ models:
       - name: state
         description: State code.
         data_tests:
+          - not_null
           - relationships:
               arguments:
                 to: ref('dim_geography')
@@ -399,6 +405,7 @@ models:
         data_tests: *region_tests
       - name: weather_date
         description: Calendar day in the capital's local time.
+        data_tests: [not_null]
       - name: temp_max_c
         description: Daily maximum temperature in °C.
       - name: temp_min_c
